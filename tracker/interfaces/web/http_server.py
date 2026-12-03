@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import queue
 import re
+import socket
 from typing import Any, Optional
 import urllib.parse
 
@@ -196,7 +197,13 @@ class DashboardServer:
         self.web_dir = Path(web_dir) if web_dir is not None else Path(__file__).resolve().parent
         self.ping_interval = ping_interval
 
-        self._server = ThreadingHTTPServer((self.host, port), DashboardRequestHandler)
+        server_cls = ThreadingHTTPServer
+        if ":" in self.host:
+            class IPv6ThreadingHTTPServer(ThreadingHTTPServer):
+                address_family = socket.AF_INET6
+            server_cls = IPv6ThreadingHTTPServer
+
+        self._server = server_cls((self.host, port), DashboardRequestHandler)
         self._server.daemon_threads = True
         self._server.block_on_close = False
         self._server.store = self.store
@@ -213,4 +220,7 @@ class DashboardServer:
 
     def stop(self) -> None:
         self._server.shutdown()
+        self._server.server_close()
+
+    def close(self) -> None:
         self._server.server_close()
