@@ -32,7 +32,7 @@ DEFAULT_URL = (
     or os.environ.get("AGENT_TRACKER_URL")
     or "http://127.0.0.1:8080"
 )
-KNOWN_SUBCOMMANDS = {"serve", "list", "tail", "inspect"}
+KNOWN_SUBCOMMANDS = {"serve", "list", "tail", "inspect", "desktop"}
 
 
 def _add_serve_arguments(parser: argparse.ArgumentParser) -> None:
@@ -66,6 +66,86 @@ def _add_serve_arguments(parser: argparse.ArgumentParser) -> None:
         default=0.5,
         help="Polling interval in seconds for engine (default: 0.5)",
     )
+
+
+def _add_desktop_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=0,
+        help="HTTP port to bind (default: 0 for ephemeral)",
+    )
+    parser.add_argument(
+        "--host",
+        type=str,
+        default="127.0.0.1",
+        help="Host address to bind (default: 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--width",
+        type=int,
+        default=1280,
+        help="Initial window width in pixels (default: 1280)",
+    )
+    parser.add_argument(
+        "--height",
+        type=int,
+        default=840,
+        help="Initial window height in pixels (default: 840)",
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        default=False,
+        help="Run embedded daemon without launching browser window",
+    )
+    parser.add_argument(
+        "--browser-path",
+        type=str,
+        default=None,
+        help="Explicit path to Chromium/Edge browser executable",
+    )
+    parser.add_argument(
+        "--db-path",
+        type=str,
+        default=None,
+        help="Path to SQLite database file override",
+    )
+    parser.add_argument(
+        "--brain-dir",
+        type=str,
+        default=None,
+        help="Path to Antigravity brain sessions directory override",
+    )
+    parser.add_argument(
+        "--poll-interval",
+        type=float,
+        default=0.5,
+        help="Polling interval in seconds for engine (default: 0.5)",
+    )
+
+
+def _run_desktop(args: argparse.Namespace) -> int:
+    from tracker.interfaces.desktop.runtime import DesktopRuntime
+    from tracker.ports.desktop import DesktopWindowConfig
+
+    config = DesktopWindowConfig(
+        title="Agent Dashboard",
+        width=args.width,
+        height=args.height,
+        host=args.host,
+        port=args.port,
+        db_path=args.db_path,
+        brain_dir=args.brain_dir,
+        poll_interval=args.poll_interval,
+        no_browser=args.no_browser,
+        browser_path=args.browser_path,
+    )
+    try:
+        return DesktopRuntime().launch(config)
+    except Exception as exc:
+        print(f"Error launching desktop interface: {exc}", file=sys.stderr)
+        return 1
 
 
 def _run_serve(args: argparse.Namespace) -> int:
@@ -177,6 +257,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_serve_arguments(p_serve)
     p_serve.set_defaults(func=_run_serve)
 
+    p_desktop = sub.add_parser("desktop", help="Launch standalone desktop window application", parents=[common_sub])
+    _add_desktop_arguments(p_desktop)
+    p_desktop.set_defaults(func=_run_desktop)
+
     p_list = sub.add_parser("list", help="List tracked agent sessions", parents=[common_sub])
     p_list.add_argument("--status", type=str.upper, choices=[s.value for s in SessionStatus], default=None, help="Filter by status")
     p_list.add_argument("--limit", type=int, default=None, help="Maximum sessions to display")
@@ -216,6 +300,8 @@ def main(
 
     if args.command == "serve":
         return _run_serve(args)
+    if args.command == "desktop":
+        return _run_desktop(args)
 
     use_color = False if args.no_color else should_use_color(stream=out)
     owns_client = client is None
